@@ -1,6 +1,6 @@
 [package]
 name = "mount"
-version = "1.0.0"
+version = "1.1.0"
 description = "Mount - everyday tools, one home"
 authors = ["Mount"]
 edition = "2021"
@@ -10,3 +10,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+webbrowser = "1"
+tauri-plugin-global-shortcut = "2"
+rfd = "0.15"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tempfile = "3"

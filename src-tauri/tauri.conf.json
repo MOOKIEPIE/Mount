@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Mount",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "com.mount.utilityhub",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -21,7 +21,7 @@
         "minHeight": 640,
         "resizable": true,
         "center": true,
-        "backgroundColor": "#101014"
+        "backgroundColor": "#101115"
       }
     ],
     "security": {
