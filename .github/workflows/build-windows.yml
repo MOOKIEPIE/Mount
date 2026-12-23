@@ -31,10 +31,21 @@ jobs:
         run: npm install
       - name: Run tests
         run: npm test
+      - name: Check UI and destinations in Edge
+        run: |
+          npm install --no-save playwright-core@1.56.1
+          node scripts/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Mount-Preview
+          path: overview.png
       - name: Test native ZIP compression
         run: cargo test --release --manifest-path src-tauri/Cargo.toml
       - name: Build installer
         run: npm run tauri:build
+      - name: Sample idle Windows memory
+        run: ./scripts/measure.ps1
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v4
         with:

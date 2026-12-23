@@ -1,106 +1,62 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#101014">
-  <meta name="description" content="Mount is a fast, local-first utility hub for everyday tasks.">
-  <title>Mount | Everyday tools, one home</title>
-  <link rel="icon" type="image/svg+xml" href="assets/mount-mark.svg">
-  <link rel="stylesheet" href="styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mount</title>
+  <link rel="icon" href="./assets/mount-mark.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#home" aria-label="Mount home">
-        <span class="brand-mark"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 31.5 16.4 10l6.3 10.2 3.2-5.3L36 31.5H4Z" fill="currentColor"/><path d="m14.1 31.5 8.6-14.7 2.6 4.2-6.2 10.5h-5Z" fill="#fff" opacity=".35"/></svg></span>
-        <span class="brand-name">mount<span class="brand-dot">.</span><small>EVERYDAY, ELEVATED</small></span>
-      </a>
-      <button class="mobile-close icon-button" id="mobileClose" aria-label="Close navigation">×</button>
-      <div class="sidebar-section">
-        <div class="section-label">WORKSPACE</div>
-        <button class="nav-item active" data-page="home"><span class="nav-ico">⌂</span>Overview</button>
-        <button class="nav-item" data-page="all"><span class="nav-ico">▦</span>All tools <span class="nav-count" id="toolCount">130+</span></button>
-        <button class="nav-item" data-page="favorites"><span class="nav-ico">☆</span>Favorites</button>
-        <button class="nav-item" data-page="recent"><span class="nav-ico">◷</span>Recently used</button>
+  <aside id="sidebar">
+    <button class="brand" data-page="Overview"><svg width="38" height="32" viewBox="0 0 38 32" aria-hidden="true"><path fill="#ff6755" d="M0 29 15 2l15 27H19L15 20l-5 9z"/><path fill="#ff9880" d="m21 12 3-6 14 23h-6z"/></svg>Mount</button>
+    <nav id="workspace" aria-label="Workspace"></nav>
+    <div class="eyebrow">Categories</div>
+    <nav id="categories" aria-label="Categories"></nav>
+    <div id="bottom"></div>
+  </aside>
+  <button id="scrim" aria-label="Close menu" hidden></button>
+  <main>
+    <header>
+      <button id="menu" aria-label="Menu"></button>
+      <h1 id="heading">Overview</h1>
+      <button id="recording" data-open="clip" hidden><i></i> Replay on</button>
+      <label class="search"><span id="lens"></span><input type="search" id="search" placeholder="Search tools…" aria-label="Search all tools" autocomplete="off"><kbd>Ctrl K</kbd></label>
+      <button id="theme" class="square" aria-label="Switch theme" title="Switch theme"></button>
+    </header>
+    <div id="content">
+      <div id="dashboard">
+        <section class="hero">
+          <div class="eyebrow"><i></i>Game capture</div>
+          <h2>Instant replay</h2>
+          <p>Save the last 30 seconds of your game.</p>
+          <button class="primary" data-open="clip" id="heroButton">Open replay</button>
+        </section>
+        <section id="pinned"><div class="row"><h2>Quick access</h2><button data-page="Favorites" class="link" id="seeFav">All favorites</button></div><div id="quick"></div></section>
       </div>
-      <div class="sidebar-section category-nav">
-        <div class="section-label">CATEGORIES</div>
-        <div id="categoryNav"></div>
-      </div>
-      <div class="sidebar-bottom">
-        <div class="sidebar-tip">
-          <div class="tip-icon">✦</div>
-          <div><strong>A little more focus.</strong><p>Your everyday toolkit, minus the tab chaos.</p></div>
+      <section id="catalog">
+        <div class="row">
+          <h2 id="label"></h2><span id="count"></span>
+          <div class="switch" id="filter"><button data-filter="All">All</button><button data-filter="Local">Local</button><button data-filter="Web">Web</button></div>
+          <select id="sort" aria-label="Sort tools"><option value="default">Featured</option><option value="az">A – Z</option><option value="new">Newest</option></select>
+          <div class="switch" id="layout"></div>
         </div>
-        <button class="nav-item" data-page="settings"><span class="nav-ico">⚙</span>Settings</button>
-        <div class="sidebar-foot"><span class="online-dot"></span> All tools ready <span class="version">v1.0.0</span></div>
-      </div>
-    </aside>
-
-    <main class="main-area">
-      <header class="topbar">
-        <button class="icon-button mobile-menu" id="mobileMenu" aria-label="Open navigation">☰</button>
-        <div class="breadcrumbs"><span>Mount</span><span class="crumb-sep">/</span><strong id="pageCrumb">Overview</strong></div>
-        <div class="top-actions">
-          <button class="shortcut-hint" id="focusSearch" aria-label="Focus search">⌕ <span>Quick find</span><kbd>Ctrl K</kbd></button>
-          <button class="icon-button theme-button" id="themeToggle" aria-label="Toggle light and dark theme" title="Toggle theme">◐</button>
-          <span class="top-divider"></span>
-          <div class="avatar" title="Mount workspace">M</div>
-        </div>
-      </header>
-
-      <div class="content-wrap">
-        <section class="welcome-row" id="welcomeRow">
-          <div>
-            <div class="eyebrow"><span class="sparkle">✦</span> YOUR PERSONAL TOOLKIT</div>
-            <h1>Make room for <span>what matters.</span></h1>
-            <p class="welcome-sub">A calmer way to get the little things done. Find a tool, get in, get out.</p>
-          </div>
-          <div class="hero-art" aria-hidden="true">
-            <div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div>
-            <div class="hero-mountain"><svg viewBox="0 0 260 150"><path d="M8 132 79 22l43 67 28-41 102 84H8Z" fill="url(#mountGrad)"/><path d="m62 50 17-28 18 28-18-8-17 8Zm76 25 12-27 18 25-17-7-13 9Z" fill="#fff" opacity=".8"/><defs><linearGradient id="mountGrad" x1="16" y1="10" x2="205" y2="150" gradientUnits="userSpaceOnUse"><stop stop-color="#ff806b"/><stop offset="1" stop-color="#cf263c"/></linearGradient></defs></svg></div>
-            <div class="hero-spark spark-a">✦</div><div class="hero-spark spark-b">·</div>
-          </div>
-        </section>
-
-        <section class="search-panel" id="searchPanel" aria-label="Search Mount tools">
-          <div class="search-icon">⌕</div>
-          <input id="globalSearch" type="search" autocomplete="off" placeholder="What are we getting done today? Search 130+ tools…" aria-label="Search all tools">
-          <kbd class="search-key">↵</kbd>
-          <div class="search-foot"><span><i class="online-dot"></i> Fast, local-first tools</span><span>Try <b>“convert”</b>, <b>“JSON”</b> or <b>“timer”</b></span></div>
-        </section>
-
-        <section class="quick-section" id="quickSection">
-          <div class="section-heading"><div><div class="eyebrow">YOUR SHORTCUTS</div><h2>Jump right in</h2></div><button class="text-action" id="editFavorites">Manage favorites <span>↗</span></button></div>
-          <div class="quick-grid" id="quickGrid"></div>
-        </section>
-
-        <section class="tools-section" id="toolsSection">
-          <div class="section-heading tools-heading"><div><div class="eyebrow" id="listEyebrow">THE TOOLBOX</div><h2 id="listTitle">Explore all tools <span class="muted-count" id="visibleCount"></span></h2></div>
-            <div class="filter-row"><label class="filter-search"><span>⌕</span><input id="inlineSearch" placeholder="Filter tools…" aria-label="Filter tools"></label><select id="sortSelect" aria-label="Sort tools"><option value="popular">Popular first</option><option value="az">A to Z</option><option value="new">Newest first</option></select></div>
-          </div>
-          <div class="category-chips" id="categoryChips"></div>
-          <div class="tool-grid" id="toolGrid" aria-live="polite"></div>
-          <div class="empty-state hidden" id="emptyState"><div class="empty-symbol">⌕</div><h3>No tools found</h3><p>Try another search or choose a different category.</p><button class="primary-button" id="clearFilters">Clear filters</button></div>
-        </section>
-
-        <footer class="footer"><span>Made for the in-between moments. <b>✦</b></span><span>Mount <span class="footer-dot">·</span> Built to feel light.</span></footer>
-      </div>
-    </main>
-  </div>
-  <div class="scrim" id="scrim"></div>
-
-  <div class="modal-backdrop" id="modalBackdrop" aria-hidden="true">
-    <section class="tool-modal" id="toolModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
-      <div class="modal-top"><div class="modal-category" id="modalCategory">TOOL</div><button class="icon-button modal-close" id="modalClose" aria-label="Close tool">×</button></div>
-      <div class="modal-heading"><span class="modal-icon" id="modalIcon">✦</span><div><h2 id="modalTitle">Tool name</h2><p id="modalDescription"></p></div></div>
-      <div class="modal-body" id="modalBody"></div>
-      <div class="modal-footer"><span class="modal-foot-note"><i class="online-dot"></i> Runs on your device</span><button class="quiet-button" id="modalDone">Done <span>↗</span></button></div>
-    </section>
-  </div>
-
-  <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
-  <script type="module" src="app.js"></script>
+        <div id="grid"></div>
+        <div id="pages"></div>
+      </section>
+      <section id="settings" hidden>
+        <article><h2>Appearance</h2><p>Choose how Mount looks and moves.</p><div class="actions"><button id="mode">Switch theme</button><label><input id="motion" type="checkbox"> Reduce motion</label></div></article>
+        <article><h2>Workspace backup</h2><p>Save your notes, tasks, favorites, recent tools and preferences to a JSON file.</p><div class="actions"><button id="export">Export backup</button><label class="btn">Import backup<input type="file" accept=".json" id="import" hidden></label></div></article>
+        <article><h2>Reset workspace</h2><p>Remove preferences and saved workspace data from this device. Clips and archives stay on disk.</p><button id="reset">Reset workspace</button></article>
+        <article><h2>Mount 1.1.0</h2><p id="about"></p><button data-open="help-center">View guide ↗</button></article>
+      </section>
+    </div>
+  </main>
+  <dialog id="modalBackdrop" aria-labelledby="title">
+    <div class="dialogHead"><span id="modalIcon"></span><div><div id="category" class="eyebrow"></div><h2 id="title"></h2></div><button class="square" id="close" aria-label="Close tool"></button></div>
+    <div id="modalBody"></div>
+  </dialog>
+  <div id="toasts" role="status"></div>
 </body>
 </html>

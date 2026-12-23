@@ -1,261 +1,198 @@
 import { categories, features } from './features.js';
-import { safeNumber, evaluateMath, transformText, unitLabels, convertUnit, createPassword, csvToJson, jsonToCsv, hexToRgb, rgbToHsl, formatDateDiff, escapeHtml } from './core.js';
+import { icon, tile } from './icons.js';
+import { destination, launch } from './links.js';
 
-const $ = (selector, root=document) => root.querySelector(selector);
-const $$ = (selector, root=document) => [...root.querySelectorAll(selector)];
-const STORAGE = 'mount.workspace.v1';
-const defaults = {theme:'dark',favorites:['calculator','notes','pomodoro','json-format','percentage'],recent:[],notes:'',todos:[]};
-let state = loadState();
-let activeCategory = 'All tools';
-let activePage = 'home';
-let activeTool = null;
-let timerInterval = null;
-let stopwatchInterval = null;
-let timerRemaining = 25 * 60;
-let timerTotal = 25 * 60;
-let timerRunning = false;
-let stopwatchStart = 0;
-let stopwatchAccumulated = 0;
-let stopwatchLaps = [];
-let worldClockInterval = null;
-
-function loadState(){
-  try { const saved=JSON.parse(localStorage.getItem(STORAGE)||'{}'); return {...defaults,...saved,favorites:Array.isArray(saved.favorites)?saved.favorites:defaults.favorites,recent:Array.isArray(saved.recent)?saved.recent:[],todos:Array.isArray(saved.todos)?saved.todos:[]}; }
-  catch { return {...defaults}; }
+const $ = id => document.getElementById(id);
+const catalog = new Map(features.map(f=>[f.id,f]));
+const featured = ['zip','reaction','aim','image-resizer','edpi','cps','clip','crosshair','frames','teams','todo','word-counter'];
+const defaults = {theme:'dark',favorites:['calculator','notes','pomodoro','json-format','percentage'],recent:[],notes:'',todos:[],layout:'grid',motion:false};
+const storage = 'mount.workspace.v1';
+const pageSize=12;
+let page='Overview', filter='All', offset=0, results=[], dispose, pending=0;
+function clean(data){
+  const valid = (items,fallback)=>Array.isArray(items)?[...new Set(items.filter(id=>catalog.has(id)))]:[...fallback];
+  return {
+    favorites:valid(data.favorites,defaults.favorites), recent:valid(data.recent,[]).slice(0,24),
+    theme:data.theme==='light'?'light':'dark', layout:data.layout==='list'?'list':'grid', motion:!!data.motion,
+    notes:typeof data.notes==='string'?data.notes:'',
+    todos:Array.isArray(data.todos)?data.todos.filter(t=>typeof t?.text==='string').map(t=>({text:t.text,done:!!t.done})):[]
+  };
 }
-function saveState(){try{localStorage.setItem(STORAGE,JSON.stringify(state));}catch{toast('Storage is full. Export a backup or remove old notes.');}}
+let state;
+try{state=clean(JSON.parse(localStorage.getItem(storage)||'{}'))}catch{state=clean({})}
+function saveState(){
+  try{localStorage.setItem(storage,JSON.stringify(state))}
+  catch{toast('Unable to save. Export a backup in Settings.','error')}
+}
 function toast(message,type='success'){
-  const item=document.createElement('div');item.className=`toast ${type}`;item.textContent=message;$('#toastRegion').append(item);
-  setTimeout(()=>item.remove(),2600);
+  const box=document.createElement('div');
+  box.className='toast '+type;box.textContent=message;
+  $('toasts').append(box);
+  setTimeout(()=>box.remove(),4500);
 }
-function iconForCategory(name){return categories.find(c=>c.name===name)?.icon||'✦';}
-function getFeature(id){return features.find(f=>f.id===id);}
-function renderNav(){
-  $$('.nav-item[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===activePage));
-  $('#categoryNav').innerHTML=categories.map(c=>`<button class="nav-item category-link ${activePage===`category:${c.name}`?'active':''}" data-page="category:${escapeHtml(c.name)}"><span class="nav-ico">${c.icon}</span>${escapeHtml(c.name)}</button>`).join('');
-  $('#toolCount').textContent=features.length+'+';
+function downloadBlob(blob,name){
+  const url=URL.createObjectURL(blob), link=document.createElement('a');
+  link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
-function renderQuick(){
-  const ids=[...state.favorites.filter(id=>getFeature(id)),...features.filter(f=>!state.favorites.includes(f.id)).slice(0,5)].slice(0,5);
-  $('#quickGrid').innerHTML=ids.map((id,i)=>{const f=getFeature(id);return `<button class="quick-card" data-open="${f.id}" style="animation-delay:${i*45}ms"><span class="quick-icon">${f.icon}</span><span class="quick-copy"><strong>${escapeHtml(f.title)}</strong><small>${escapeHtml(f.category)}</small></span><span class="quick-arrow">↗</span></button>`}).join('');
+async function openExternal(url){
+  try{await launch(url)}
+  catch{window.prompt('Could not launch your default browser. Copy this address to open it manually.',url)}
 }
-function currentTools(){
-  let list=[...features];
-  if(activePage==='favorites') list=list.filter(f=>state.favorites.includes(f.id));
-  else if(activePage==='recent') list=state.recent.map(getFeature).filter(Boolean);
-  else if(activePage.startsWith('category:')) list=list.filter(f=>f.category===activePage.slice(9));
-  else if(activePage==='home') list=list.filter(f=>['Discover','Productivity','Calculators','Developer'].includes(f.category));
-  else if(activePage==='settings') return [];
-  const query=($('#inlineSearch')?.value||'').trim().toLowerCase();
-  if(query) list=list.filter(f=>`${f.title} ${f.desc} ${f.category} ${f.id}`.toLowerCase().includes(query));
-  const sort=$('#sortSelect')?.value||'popular';
-  if(sort==='az') list.sort((a,b)=>a.title.localeCompare(b.title));
-  if(sort==='new') list.reverse();
+function nav(name,n=''){
+  return `<button class="nav" data-page="${name}">${icon(name)}${name}<small>${n}</small></button>`;
+}
+$('workspace').innerHTML=['Overview','All tools','Favorites','Recent'].map(n=>nav(n)).join('');
+$('categories').innerHTML=categories.map(({name})=>nav(name,features.filter(f=>f.category===name).length)).join('');
+$('bottom').innerHTML=nav('Settings','v1.1');
+$('close').innerHTML=icon('close');
+$('lens').innerHTML=icon('search');
+$('menu').innerHTML=icon('list');
+$('heroButton').innerHTML=icon('video',18)+'Open replay';
+$('seeFav').innerHTML+=' '+icon('next',16);
+$('layout').innerHTML=`<button data-layout="grid" aria-label="Grid view">${icon('Overview',17)}</button><button data-layout="list" aria-label="List view">${icon('list',18)}</button>`;
+$('about').textContent=`${features.length} tools across ${categories.length} categories. Web shortcuts open in your default browser.`;
+function theme(){
+  document.body.classList.toggle('light',state.theme==='light');
+  document.body.classList.toggle('quiet',state.motion);
+  $('theme').innerHTML=icon(state.theme==='light'?'moon':'sun');
+  $('motion').checked=state.motion;
+}
+function quick(){
+  $('pinned').hidden=!state.favorites.length;
+  $('quick').innerHTML=state.favorites.slice(0,5).map(id=>{
+    const f=catalog.get(id);
+    return `<button class="quick" data-open="${id}" title="${f.kind==='search'?destination(id):f.title}">${tile(f)}<span>${f.title}</span>${f.kind==='search'?icon('out',14):''}</button>`;
+  }).join('');
+}
+const rank = f=>featured.includes(f.id)?featured.indexOf(f.id):f.kind==='search'?100:50;
+function selectTools(q){
+  let list=features.slice();
+  if(q){
+    const terms=q.toLowerCase().split(/\s+/);
+    list=list.filter(f=>{
+      const hay=[f.title,f.desc,f.category,f.id,f.kind==='search'?destination(f.id):'',f.id==='clip'?'clip 30s medal recording gameplay':''].join(' ').toLowerCase();
+      return terms.every(term=>hay.includes(term));
+    }).sort((a,b)=>Number(b.title.toLowerCase().startsWith(q))-Number(a.title.toLowerCase().startsWith(q)));
+  }else if(page==='Favorites'||page==='Recent'){
+    list=state[page.toLowerCase()].map(id=>catalog.get(id));
+  }else if(page==='Overview'||page==='All tools'){
+    list.sort((a,b)=>rank(a)-rank(b));
+  }else list=list.filter(f=>f.category===page);
+  if(filter!=='All')list=list.filter(f=>(f.kind==='search')===(filter==='Web'));
+  if($('sort').value==='az')list.sort((a,b)=>a.title.localeCompare(b.title));
+  if($('sort').value==='new')list.sort((a,b)=>features.indexOf(a)-features.indexOf(b));
   return list;
 }
-function renderChips(){
-  const names=['All tools',...categories.map(c=>c.name)];
-  $('#categoryChips').innerHTML=names.map(n=>`<button class="chip ${activeCategory===n?'active':''}" data-chip="${escapeHtml(n)}">${n==='All tools'?'✦ ':iconForCategory(n)+' '}${escapeHtml(n)}</button>`).join('');
+function card(f,i){
+  const web=f.kind==='search',fav=state.favorites.includes(f.id);
+  const site=web?new URL(destination(f.id)).hostname.replace(/^www\./,''):'';
+  const tag=web?site:f.category;
+  return `<article class="card" style="--delay:${i*18}ms">
+    <button data-open="${f.id}" class="launch" title="${web?destination(f.id):f.title}">
+      ${tile(f)}<span class="copy"><strong>${f.title}${web?icon('out',15):''}</strong><span class="summary">${f.desc}</span></span>
+      <span class="tag">${web?icon('globe',14):icon(f.category,15)}${tag}</span>
+    </button>
+    <button class="star" aria-pressed="${fav}" data-fav="${f.id}" aria-label="Favorite ${f.title}" title="${fav?'Remove from':'Add to'} favorites">${icon('Favorites',18)}</button>
+  </article>`;
 }
-function pageTitle(){
-  if(activePage==='home')return ['Overview','THE TOOLBOX','Explore all tools'];
-  if(activePage==='all')return ['All tools','THE TOOLBOX','All your tools'];
-  if(activePage==='favorites')return ['Favorites','YOUR SHORTLIST','Favorite tools'];
-  if(activePage==='recent')return ['Recently used','YOUR HISTORY','Recently used'];
-  if(activePage==='settings')return ['Settings','YOUR WORKSPACE','Workspace settings'];
-  const name=activePage.slice(9);return [name.toLowerCase(),name.toUpperCase(),'Explore '+name];
+function render(){
+  const q=$('search').value.trim().toLowerCase();
+  const home=!q&&page==='Overview', settings=!q&&page==='Settings';
+  $('heading').textContent=q?'Search':page;
+  $('dashboard').hidden=!home;$('catalog').hidden=settings;$('settings').hidden=!settings;
+  document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',!q&&b.dataset.page===page));
+  if(settings)return;
+  if(home)quick();
+  $('label').textContent=q?'Results':home?'Explore tools':page==='Recent'?'Recently used':page;
+  document.querySelectorAll('[data-filter],[data-layout]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.filter===filter||b.dataset.layout===state.layout));
+  results=selectTools(q);
+  if(offset>=results.length)offset=Math.max(0,(Math.ceil(results.length/pageSize)-1)*pageSize);
+  $('count').textContent=results.length;
+  $('grid').className=state.layout;
+  $('grid').innerHTML=results.slice(offset,offset+pageSize).map(card).join('')||
+    `<div class="empty">${q||filter!=='All'?'No matching tools.':page==='Recent'?'Open a tool to see it here.':'Star a tool to pin it to Quick access.'}<button data-page="All tools">Browse all tools</button></div>`;
+  $('pages').innerHTML=results.length<=pageSize?'':`<button data-step="-1" ${!offset?'disabled':''}>Previous</button>${1+offset/pageSize} / ${Math.ceil(results.length/pageSize)}<button data-step="1" ${offset+pageSize>=results.length?'disabled':''}>Next</button>`;
 }
-function renderSettings(){
-  $('#toolGrid').innerHTML=`<article class="tool-card" style="grid-column:span 2;min-height:170px"><div class="tool-card-top"><span class="tool-icon">◐</span><span class="tool-type">APPEARANCE</span></div><strong>Theme</strong><span class="tool-desc">Choose the look that feels right. Your selection is saved on this device.</span><div class="tool-actions"><button class="action-button" id="settingsTheme">Switch to ${state.theme==='dark'?'light':'dark'} theme</button></div></article>
-  <article class="tool-card" style="grid-column:span 2;min-height:170px"><div class="tool-card-top"><span class="tool-icon">⇧</span><span class="tool-type">BACKUP</span></div><strong>Export your workspace</strong><span class="tool-desc">Download favorites, recent tools, notes and checklist items as a JSON backup.</span><div class="tool-actions"><button class="action-button" id="exportData">Export backup</button><label class="secondary-button" for="importFile" style="cursor:pointer">Import backup</label><input id="importFile" type="file" accept="application/json,.json" hidden></div></article>
-  <article class="tool-card" style="grid-column:span 2;min-height:170px"><div class="tool-card-top"><span class="tool-icon">⚡</span><span class="tool-type">PERFORMANCE</span></div><strong>Lightweight by design</strong><span class="tool-desc">Mount runs in a single native webview with no analytics, background polling or bundled UI framework. Most tools work offline.</span><div class="tool-actions"><span class="tool-category">142 tools · local-first · no account required</span></div></article>
-  <article class="tool-card" style="grid-column:span 2;min-height:170px"><div class="tool-card-top"><span class="tool-icon">ⓘ</span><span class="tool-type">ABOUT MOUNT</span></div><strong>Version 1.0.0</strong><span class="tool-desc">A calm home for everyday utilities. Favorites, notes and checklists stay in this browser profile unless you export them.</span><div class="tool-actions"><button class="secondary-button" id="resetWorkspace">Reset local workspace</button></div></article>`;
-  $('#settingsTheme')?.addEventListener('click',toggleTheme);
-  $('#exportData')?.addEventListener('click',exportWorkspace);
-  $('#importFile')?.addEventListener('change',importWorkspace);
-  $('#resetWorkspace')?.addEventListener('click',()=>{if(confirm('Reset Mount favorites, notes, recents and checklists on this device?')){state={...defaults};saveState();renderAll();toast('Workspace reset.');}});
+function go(name){
+  page=name;$('search').value='';$('sort').value='default';filter='All';offset=0;
+  menu(false);render();window.scrollTo(0,0);
 }
-function renderTools(){
-  const [crumb,eyebrow,title]=pageTitle();$('#pageCrumb').textContent=crumb;$('#listEyebrow').textContent=eyebrow;$('#listTitle').innerHTML=`${escapeHtml(title)} <span class="muted-count" id="visibleCount"></span>`;
-  const settings=activePage==='settings';$('#welcomeRow').classList.toggle('hidden',settings);$('#searchPanel');$('#quickSection').classList.toggle('hidden',settings||activePage!=='home');$('#searchPanel')?.classList.toggle('hidden',settings);
-  if(settings){renderSettings();$('#visibleCount').textContent='';$('#emptyState').classList.add('hidden');$('#categoryChips').classList.add('hidden');return;}
-  $('#categoryChips').classList.remove('hidden');renderChips();
-  const list=currentTools();$('#visibleCount').textContent=`· ${list.length}`;
-  $('#toolGrid').innerHTML=list.map((f,i)=>`<article class="tool-card" data-open="${f.id}" tabindex="0" role="button" aria-label="Open ${escapeHtml(f.title)}" style="animation-delay:${Math.min(i%16,15)*24}ms"><div class="tool-card-top"><span class="tool-icon">${f.icon}</span><span class="tool-meta"><span class="tool-type">${f.kind==='search'?'WEB':'LOCAL'}</span><button class="favorite-btn ${state.favorites.includes(f.id)?'is-favorite':''}" data-favorite="${f.id}" aria-label="${state.favorites.includes(f.id)?'Remove from':'Add to'} favorites" title="Favorite">${state.favorites.includes(f.id)?'★':'☆'}</button></span></div><strong>${escapeHtml(f.title)}</strong><span class="tool-desc">${escapeHtml(f.desc)}</span><div class="tool-card-bottom"><span class="tool-category">${escapeHtml(f.category)}</span><span class="tool-launch">↗</span></div></article>`).join('');
-  $('#emptyState').classList.toggle('hidden',list.length>0);
+function menu(open){$('sidebar').classList.toggle('show',open);$('scrim').hidden=!open}
+const dialog=$('modalBackdrop');
+function close(){
+  ++pending;
+  dispose?.();dispose=null;
+  dialog.close();
+  document.body.append($('toasts'));
+  $('modalBody').replaceChildren();
+  if(page==='Recent')render();
 }
-function renderAll(){document.body.classList.toggle('light',state.theme==='light');renderNav();renderQuick();renderTools();$('#themeToggle').textContent=state.theme==='dark'?'◐':'☼';}
-function switchPage(page){activePage=page;activeCategory=page.startsWith('category:')?page.slice(9):'All tools';$('#inlineSearch').value='';$$('.nav-item[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));renderNav();renderTools();if(window.innerWidth<=680)closeMobileNav();window.scrollTo({top:0,behavior:'smooth'});}
-function toggleTheme(){state.theme=state.theme==='dark'?'light':'dark';saveState();renderAll();toast(`Switched to ${state.theme} mode.`);}
-function toggleFavorite(id){state.favorites=state.favorites.includes(id)?state.favorites.filter(x=>x!==id):[...state.favorites,id];saveState();renderQuick();renderTools();toast(state.favorites.includes(id)?'Added to favorites.':'Removed from favorites.');}
-function remember(id){state.recent=[id,...state.recent.filter(x=>x!==id)].slice(0,15);saveState();}
-function openExternal(url){
-  if(!/^https?:\/\//i.test(url)){toast('That link is not supported.','error');return;}
-  const bridge=window.__TAURI__?.core?.invoke;
-  if(bridge){bridge('open_url',{url}).catch(()=>toast('Could not open the link.','error'));return;}
-  const tab=window.open(url,'_blank','noopener,noreferrer');if(!tab)toast('Your browser blocked the new tab. Allow pop-ups for Mount.','error');
-}
-function externalUrl(f,query=''){
-  const q=query||f.extra||f.title;
-  const encoded=encodeURIComponent(q);
-  if(f.id==='web-search'||f.id==='quick-answers')return `https://www.google.com/search?q=${encoded}`;
-  if(f.id==='weather')return `https://www.google.com/search?q=${encodeURIComponent('weather '+(query||'near me'))}`;
-  if(f.id==='nearby'||f.id==='maps'||f.id==='road-trip')return `https://www.google.com/maps/search/${encoded}`;
-  if(f.id==='youtube'||f.id==='video-search'||f.id==='music-finder')return `https://www.youtube.com/results?search_query=${encoded}`;
-  if(f.id==='wikipedia')return `https://en.wikipedia.org/w/index.php?search=${encoded}`;
-  if(f.id==='reddit'||f.id==='reddit-trends')return `https://www.reddit.com/search/?q=${encoded}`;
-  if(f.id==='github-search'||f.id==='git-guide')return `https://github.com/search?q=${encoded}`;
-  if(f.id==='stackoverflow')return `https://stackoverflow.com/search?q=${encoded}`;
-  if(f.id==='translate')return `https://translate.google.com/?sl=auto&tl=en&text=${encoded}&op=translate`;
-  if(f.id==='research')return `https://scholar.google.com/scholar?q=${encoded}`;
-  if(f.id==='currency')return `https://www.google.com/search?q=${encodeURIComponent(query||'currency converter')}`;
-  if(f.id==='image-search')return `https://www.google.com/search?tbm=isch&q=${encoded}`;
-  if(f.id==='news')return `https://news.google.com/search?q=${encoded}`;
-  if(f.id==='price-check'||f.id==='shopping')return `https://www.google.com/search?tbm=shop&q=${encoded}`;
-  if(f.id==='flights')return `https://www.google.com/travel/flights?q=${encoded}`;
-  if(f.id==='stays')return `https://www.google.com/travel/search?q=${encoded}`;
-  if(f.id==='events')return `https://www.google.com/search?q=${encodeURIComponent((query||'events')+' near me')}`;
-  if(f.id==='dictionary')return `https://www.merriam-webster.com/dictionary/${encodeURIComponent(query||'')}`;
-  if(f.id==='help-center')return `https://www.google.com/search?q=${encoded}`;
-  return `https://www.google.com/search?q=${encoded}`;
-}
-function openTool(id){
-  const f=getFeature(id);if(!f)return;
-  remember(id);renderQuick();
-  if(f.kind==='search'&&id!=='web-search'&&id!=='quick-answers') {openExternal(externalUrl(f));toast(`Opening ${f.title} in your browser.`);return;}
-  activeTool=f;$('#modalCategory').textContent=f.category.toUpperCase();$('#modalIcon').textContent=f.icon;$('#modalTitle').textContent=f.title;$('#modalDescription').textContent=f.desc;$('#modalBody').innerHTML=toolMarkup(f);$('#modalBackdrop').classList.add('open');$('#modalBackdrop').setAttribute('aria-hidden','false');document.body.style.overflow='hidden';
-  bindTool(f);setTimeout(()=>$('#modalBody input:not([type=checkbox]),#modalBody textarea,#modalBody select')?.focus(),80);
-}
-function closeTool(){
-  $('#modalBackdrop').classList.remove('open');$('#modalBackdrop').setAttribute('aria-hidden','true');document.body.style.overflow='';
-  if(timerInterval){clearInterval(timerInterval);timerInterval=null;timerRunning=false;}
-  if(stopwatchInterval){clearInterval(stopwatchInterval);stopwatchInterval=null;}
-  if(worldClockInterval){clearInterval(worldClockInterval);worldClockInterval=null;}
-  activeTool=null;
-}
-const field=(label,id,placeholder='',type='text',value='')=>`<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" placeholder="${placeholder}" value="${value}"></div>`;
-const area=(label,id,placeholder='',value='')=>`<div class="field full"><label for="${id}">${label}</label><textarea id="${id}" placeholder="${placeholder}">${escapeHtml(value)}</textarea></div>`;
-const resultBox=(label='RESULT')=>`<div class="result-box" id="toolResult"><span class="result-label">${label}</span><div id="resultValue">Your result will appear here.</div></div>`;
-function toolMarkup(f){
-  switch(f.kind){
-    case 'search':return `<div class="field full"><label for="webQuery">WHAT ARE YOU LOOKING FOR?</label><input id="webQuery" placeholder="Search the web…" autocomplete="off"></div><div class="tool-actions"><button class="action-button" id="searchGoogle">Search Google ↗</button><button class="secondary-button" id="searchDuck">Search DuckDuckGo ↗</button></div><p class="tool-note">Searches open in your browser. Mount itself does not proxy or store your search history.</p>`;
-    case 'calculator':return `<div class="field full"><label for="calcExpression">EXPRESSION</label><input id="calcExpression" value="(18 + 6) * 2" placeholder="e.g. sqrt(81) + 12^2"></div><p class="tool-note">Supports +, −, ×, ÷, %, powers, parentheses, pi, e, and sqrt(), abs(), sin(), cos(), tan(), log(), ln(), min(), max(). Trig uses degrees.</p><div class="tool-actions"><button class="action-button" id="calculate">Calculate</button><button class="secondary-button" id="calcClear">Clear</button></div>${resultBox()}`;
-    case 'percentage':return `<div class="form-grid">${field('PERCENTAGE','percentRate','e.g. 15','number','15')}${field('OF NUMBER','percentBase','e.g. 240','number','240')}</div><div class="tool-actions"><button class="action-button" id="calculatePercent">Calculate</button></div>${resultBox()}`;
-    case 'tip':return `<div class="form-grid">${field('BILL TOTAL','tipBill','50.00','number','50')}${field('TIP','tipRate','18','number','18')}${field('PEOPLE','tipPeople','2','number','2')}</div><div class="tool-actions"><button class="action-button" id="calculateTip">Split the bill</button></div>${resultBox()}`;
-    case 'discount':case 'tax':return `<div class="form-grid">${field('ORIGINAL PRICE','priceOriginal','100','number','100')}${field(f.kind==='tax'?'TAX RATE (%)':'DISCOUNT (%)','priceRate',f.kind==='tax'?'8.25':'20','number',f.kind==='tax'?'8.25':'20')}</div><div class="tool-actions"><button class="action-button" id="calculatePrice">Calculate total</button></div>${resultBox()}`;
-    case 'loan':return `<div class="form-grid">${field('LOAN AMOUNT','loanAmount','25000','number','25000')}${field('ANNUAL RATE (%)','loanRate','6.5','number','6.5')}${field('TERM (YEARS)','loanYears','5','number','5')}</div><div class="tool-actions"><button class="action-button" id="calculateLoan">Estimate payment</button></div>${resultBox()}`;
-    case 'unit':{const group=f.extra||'length',units=unitLabels[group]||unitLabels.length;return `<div class="form-grid">${field('VALUE','unitValue','1','number','1')}<div class="field"><label for="unitFrom">FROM</label><select id="unitFrom">${units.map(u=>`<option>${u}</option>`).join('')}</select></div><div class="field"><label for="unitTo">TO</label><select id="unitTo">${units.map((u,i)=>`<option ${i===1?'selected':''}>${u}</option>`).join('')}</select></div></div><div class="tool-actions"><button class="action-button" id="convertUnit">Convert</button><button class="secondary-button" id="swapUnits">Swap units ↔</button></div>${resultBox()}`;}
-    case 'text':{const mode=f.extra||'count';return `${area('INPUT TEXT','textInput','Paste or type your text here…')}<div class="field"><label for="textMode">ACTION</label><select id="textMode"><option value="count" ${mode==='count'?'selected':''}>Count words & characters</option><option value="upper" ${mode==='upper'?'selected':''}>UPPERCASE</option><option value="lower" ${mode==='lower'?'selected':''}>lowercase</option><option value="title" ${mode==='title'?'selected':''}>Title Case</option><option value="sentence" ${mode==='sentence'?'selected':''}>Sentence case</option><option value="dedupe" ${mode==='dedupe'?'selected':''}>Remove duplicate lines</option><option value="sort" ${mode==='sort'?'selected':''}>Sort lines</option><option value="reverse" ${mode==='reverse'?'selected':''}>Reverse characters</option><option value="reverse-lines" ${mode==='reverse-lines'?'selected':''}>Reverse line order</option><option value="slug" ${mode==='slug'?'selected':''}>Create URL slug</option><option value="clean" ${mode==='clean'?'selected':''}>Clean extra whitespace</option></select></div><div class="tool-actions"><button class="action-button" id="runText">Run tool</button><button class="secondary-button" id="copyTextResult">Copy result</button></div>${resultBox()}`;}
-    case 'json':return `${area('JSON INPUT','jsonInput','Paste JSON here…','{\n  "mount": "ready",\n  "tools": 142\n}')}<div class="tool-actions"><button class="action-button" id="formatJson">Format JSON</button><button class="secondary-button" id="minifyJson">Minify</button><button class="secondary-button" id="copyJson">Copy</button></div>${resultBox('VALIDATION')}`;
-    case 'base64':return `${area('TEXT INPUT','baseInput','Enter text or Base64…')}<div class="tool-actions"><button class="action-button" id="baseEncode">Encode ↗</button><button class="secondary-button" id="baseDecode">Decode ↙</button><button class="secondary-button" id="baseCopy">Copy output</button></div>${resultBox()}`;
-    case 'url':return `${area('TEXT / URL','urlInput','Paste a URL or encoded string…')}<div class="tool-actions"><button class="action-button" id="urlEncode">Encode component</button><button class="secondary-button" id="urlDecode">Decode component</button><button class="secondary-button" id="urlCopy">Copy</button></div>${resultBox()}`;
-    case 'password':return `<div class="form-grid">${field('LENGTH','passwordLength','18','number','18')}<div class="field"><label>CHARACTER SETS</label><label class="toggle-line"><input type="checkbox" id="pwLower" checked> Lowercase</label><label class="toggle-line"><input type="checkbox" id="pwUpper" checked> Uppercase</label><label class="toggle-line"><input type="checkbox" id="pwNumbers" checked> Numbers</label><label class="toggle-line"><input type="checkbox" id="pwSymbols"> Symbols</label></div></div><div class="tool-actions"><button class="action-button" id="generatePassword">Generate password</button><button class="secondary-button" id="copyPassword">Copy</button></div>${resultBox()}`;
-    case 'uuid':return `<p class="tool-note">Generate a cryptographically random version 4 UUID when Web Crypto is available.</p><div class="tool-actions"><button class="action-button" id="generateUuid">Generate UUID</button><button class="secondary-button" id="copyUuid">Copy</button></div>${resultBox()}`;
-    case 'timestamp':return `<div class="field full"><label for="timestampInput">UNIX TIMESTAMP (SECONDS)</label><input id="timestampInput" type="number" placeholder="e.g. 1735689600"></div><div class="tool-actions"><button class="action-button" id="timestampToDate">Convert to date</button><button class="secondary-button" id="dateToTimestamp">Use current time</button></div>${resultBox()}`;
-    case 'color':return `<div class="field full"><label for="hexColor">HEX COLOR</label><div class="field-row"><input id="hexColor" value="#f05258"><input type="color" id="colorPicker" value="#f05258" style="flex:0 0 58px;height:38px;padding:3px"></div></div><div class="tool-actions"><button class="action-button" id="convertColor">Convert</button><button class="secondary-button" id="copyColor">Copy HEX</button></div>${resultBox()}`;
-    case 'lorem':return `<div class="form-grid">${field('PARAGRAPHS','loremCount','3','number','3')}</div><div class="tool-actions"><button class="action-button" id="generateLorem">Generate text</button><button class="secondary-button" id="copyLorem">Copy</button></div>${resultBox()}`;
-    case 'timer':return `<div class="form-grid">${field('FOCUS MINUTES','timerMinutes','25','number','25')}</div><div class="timer-face"><div class="timer-value" id="timerValue">25:00</div><div class="timer-sub" id="timerStatus">Ready when you are.</div></div><div class="timer-progress"><span id="timerProgress"></span></div><div class="tool-actions" style="justify-content:center"><button class="action-button" id="timerStart">Start focus</button><button class="secondary-button" id="timerReset">Reset</button></div>`;
-    case 'stopwatch':return `<div class="timer-face"><div class="timer-value" id="stopwatchValue">00:00.0</div><div class="timer-sub">Elapsed time</div></div><div class="tool-actions" style="justify-content:center"><button class="action-button" id="stopwatchStart">Start</button><button class="secondary-button" id="stopwatchLap">Lap</button><button class="secondary-button" id="stopwatchReset">Reset</button></div><div class="todo-list" id="stopwatchLaps"></div>`;
-    case 'notes':return `${area('YOUR NOTE','notesInput','Write something worth remembering…',state.notes)}<div class="tool-actions"><button class="action-button" id="saveNote">Save note</button><button class="secondary-button" id="copyNote">Copy</button><span class="inline-message" id="noteStatus">Saved automatically on this device.</span></div>`;
-    case 'todo':return `<div class="field-row"><input class="tool-input" id="todoInput" placeholder="Add a task…"><button class="action-button" id="addTodo">Add</button></div><div class="todo-list" id="todoList">${renderTodos()}</div><div class="tool-actions"><button class="secondary-button" id="clearDone">Clear completed</button></div>`;
-    case 'date':return `<div class="form-grid">${field('START DATE','dateStart','','date',new Date().toISOString().slice(0,10))}${field('END DATE','dateEnd','','date',new Date().toISOString().slice(0,10))}</div><div class="tool-actions"><button class="action-button" id="dateDiff">Calculate difference</button></div>${resultBox('DATE DIFFERENCE')}`;
-    case 'age':return `<div class="field full">${field('DATE OF BIRTH','birthDate','','date','2000-01-01')}</div><div class="tool-actions"><button class="action-button" id="calculateAge">Calculate age</button></div>${resultBox('AGE')}`;
-    case 'percentChange':return `<div class="form-grid">${field('STARTING VALUE','changeFrom','100','number','100')}${field('NEW VALUE','changeTo','125','number','125')}</div><div class="tool-actions"><button class="action-button" id="calculateChange">Calculate change</button></div>${resultBox('PERCENT CHANGE')}`;
-    case 'timezone':return `<div class="field full"><label for="timezoneCity">TIME ZONE</label><select id="timezoneCity">${['America/Los_Angeles','America/New_York','America/Chicago','America/Denver','America/Toronto','Europe/London','Europe/Paris','Europe/Berlin','Asia/Tokyo','Asia/Seoul','Asia/Singapore','Australia/Sydney','Pacific/Auckland','UTC'].map(z=>`<option>${z}</option>`).join('')}</select></div><div class="tool-actions"><button class="action-button" id="showTimezone">Show local time</button></div>${resultBox()}`;
-    case 'csv':return `${area('DATA INPUT','csvInput','Paste CSV or a JSON array here…')}<div class="tool-actions"><button class="action-button" id="csvToJson">CSV → JSON</button><button class="secondary-button" id="jsonToCsv">JSON → CSV</button><button class="secondary-button" id="copyCsvOutput">Copy</button></div>${resultBox()}`;
-    case 'hash':return `${area('TEXT TO HASH','hashInput','Enter text to create a SHA-256 digest…')}<div class="tool-actions"><button class="action-button" id="makeHash">Create SHA-256</button><button class="secondary-button" id="copyHash">Copy</button></div>${resultBox()}`;
-    case 'regex':return `<div class="form-grid">${field('REGULAR EXPRESSION','regexPattern','[A-Z]+','text','[A-Z]+')}${field('FLAGS','regexFlags','gi','text','gi')}</div>${area('TEST TEXT','regexInput','Paste text to test against…')}<div class="tool-actions"><button class="action-button" id="runRegex">Test pattern</button></div>${resultBox()}`;
-    case 'markdown':return `<div class="field full"><label for="markdownInput">MARKDOWN</label><textarea id="markdownInput" style="min-height:145px"># Hello, Mount!\n\nWrite **bold** text, _italic_ text, or a list:\n- One\n- Two</textarea></div><div class="tool-actions"><button class="action-button" id="previewMarkdown">Preview</button><button class="secondary-button" id="copyMarkdown">Copy source</button></div><div class="result-box"><span class="result-label">PREVIEW</span><div id="markdownPreview" style="color:var(--text);line-height:1.65;font-size:11px">Preview appears here.</div></div>`;
-    case 'image':return `<div class="drop-zone">Choose an image to resize.<br><input type="file" id="imageFile" accept="image/*"></div><div class="form-grid" style="margin-top:12px">${field('WIDTH (PX)','imageWidth','1200','number','1200')}${field('HEIGHT (PX)','imageHeight','800','number','800')}</div><label class="toggle-line"><input type="checkbox" id="imageKeepRatio" checked> Keep original proportions</label><div class="tool-actions"><button class="action-button" id="resizeImage">Resize & download</button></div><div id="imagePreview"></div><p class="tool-note">Image files are processed in the browser and are not uploaded.</p>`;
-    case 'imageBase64':return `<div class="drop-zone">Choose an image file.<br><input type="file" id="baseImageFile" accept="image/*"></div><div class="tool-actions"><button class="secondary-button" id="copyImageData">Copy data URL</button></div>${resultBox('IMAGE DATA URL')}<p class="tool-note">The file is read locally. Large images create long data URLs, so use this for small assets.</p>`;
-    case 'random':{if(f.id==='coin-flip')return `<div class="tool-actions"><button class="action-button" id="flipCoin">Flip coin</button></div>${resultBox()}`;if(f.id==='dice-roll')return `<div class="tool-actions"><button class="action-button" id="rollDice">Roll a six-sided die</button></div>${resultBox()}`;if(f.id==='random-number')return `<div class="form-grid">${field('MINIMUM','randomMin','1','number','1')}${field('MAXIMUM','randomMax','100','number','100')}</div><div class="tool-actions"><button class="action-button" id="generateRandomNumber">Generate number</button></div>${resultBox()}`;return `<div class="field full"><label for="randomItems">YOUR OPTIONS (ONE PER LINE)</label><textarea id="randomItems" placeholder="Option one\nOption two\nOption three">Pizza\nTacos\nSushi</textarea></div><div class="tool-actions"><button class="action-button" id="pickRandom">Pick for me</button></div>${resultBox()}`;}
-    case 'worldclock':return `<div class="field full"><label>LIVE CLOCKS</label><div class="todo-list" id="worldClocks"></div></div><div class="inline-message">Times use the device's local time-zone database.</div>`;
-    default:return `<p class="tool-note">This tool opens a focused search in your browser.</p><div class="field full"><label for="webQuery">SEARCH</label><input id="webQuery" placeholder="Search…"></div><div class="tool-actions"><button class="action-button" id="searchGoogle">Search ↗</button></div>`;
+async function openTool(id){
+  const f=catalog.get(id);
+  if(!f)return;
+  state.recent=[id,...state.recent.filter(x=>x!==id)].slice(0,24);saveState();
+  if(f.kind==='search'&&!['web-search','quick-answers'].includes(id)){
+    if(page==='Recent')render();
+    return openExternal(destination(id));
   }
+  const ticket=++pending;
+  $('title').textContent=f.title;$('category').textContent=f.category;$('modalIcon').innerHTML=tile(f);
+  const root=document.createElement('div');
+  $('modalBody').replaceChildren(root);
+  dialog.append($('toasts'));dialog.showModal();
+  try{
+    const mod=await (f.kind==='game'?import('./gaming.js'):import('./tools.js'));
+    if(ticket!==pending)return;
+    dispose=mod.mountTool(f,{root,state,saveState,toast,downloadBlob,openExternal,icon});
+    root.querySelector('input:not([type=checkbox]):not([type=file]):not([type=color]),textarea')?.focus({preventScroll:true});
+  }catch(err){root.textContent='Unable to load this tool. '+err.message;console.error(err)}
 }
-function renderTodos(){return state.todos.length?state.todos.map((t,i)=>`<label class="todo-row ${t.done?'done':''}"><input type="checkbox" data-todo="${i}" ${t.done?'checked':''}><span>${escapeHtml(t.text)}</span></label>`).join(''):'<p class="inline-message">No tasks yet. Add a task above to get started.</p>';}
-function showResult(html){const node=$('#toolResult');if(node)node.innerHTML=`<span class="result-label">RESULT</span><div id="resultValue">${html}</div>`;}
-function copyText(text){if(!text){toast('Nothing to copy.','error');return;}if(navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>toast('Copied to clipboard.')).catch(()=>fallbackCopy(text));}else fallbackCopy(text);}
-function fallbackCopy(text){const box=document.createElement('textarea');box.value=text;document.body.append(box);box.select();const ok=document.execCommand('copy');box.remove();toast(ok?'Copied to clipboard.':'Copy failed.','error');}
-function bindTool(f){
-  const on=(id,event,fn)=>$(`#${id}`)?.addEventListener(event,fn);
-  if(f.kind==='search'){
-    const go=engine=>{const q=$('#webQuery').value.trim();if(!q){$('#webQuery').focus();toast('Enter something to search.','error');return;}const url=engine==='duck'?`https://duckduckgo.com/?q=${encodeURIComponent(q)}`:externalUrl(f,q);openExternal(url);};
-    on('searchGoogle','click',()=>go('google'));on('searchDuck','click',()=>go('duck'));on('webQuery','keydown',e=>{if(e.key==='Enter')go('google');});return;
+dialog.oncancel=e=>{e.preventDefault();close()};
+dialog.onclick=e=>{if(e.target===dialog)close()};
+$('close').onclick=close;
+$('menu').onclick=()=>menu(true);$('scrim').onclick=()=>menu(false);
+$('search').oninput=()=>{offset=0;filter='All';$('sort').value='default';render();window.scrollTo(0,0)};
+$('search').onkeydown=e=>{
+  if(e.key==='Enter'&&results.length)openTool(results[0].id);
+  if(e.key==='Escape'){e.preventDefault();$('search').value='';$('search').oninput();$('search').blur()}
+};
+$('sort').onchange=()=>{offset=0;render()};
+document.addEventListener('keydown',e=>{
+  if(dialog.open)return;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('search').focus();$('search').select()}
+  if(e.key==='Escape')menu(false);
+});
+document.addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if(!button)return;
+  const d=button.dataset;
+  if(d.page)go(d.page);
+  if(d.open)openTool(d.open);
+  if(d.filter){filter=d.filter;offset=0;render()}
+  if(d.step){offset+=Number(d.step)*pageSize;render();$('catalog').scrollIntoView({block:'start'})}
+  if(d.layout){state.layout=d.layout;saveState();render()}
+  if(d.fav){
+    const add=!state.favorites.includes(d.fav);
+    state.favorites=add?[...state.favorites,d.fav]:state.favorites.filter(id=>id!==d.fav);
+    saveState();
+    if(page==='Favorites')render();
+    else{quick();button.setAttribute('aria-pressed',add);button.title=(add?'Remove from':'Add to')+' favorites'}
+    toast(add?'Added to favorites':'Removed from favorites');
   }
-  if(f.kind==='calculator'){const run=()=>{try{const r=evaluateMath($('#calcExpression').value);showResult(`<span class="result-big">${r.toLocaleString(undefined,{maximumFractionDigits:10})}</span>`);}catch(e){showResult(`<span style="color:#ff948b">${escapeHtml(e.message)}</span>`);}};on('calculate','click',run);on('calcExpression','keydown',e=>{if(e.key==='Enter')run();});on('calcClear','click',()=>{$('#calcExpression').value='';$('#calcExpression').focus();});}
-  if(f.kind==='percentage')on('calculatePercent','click',()=>{const p=safeNumber($('#percentRate').value,NaN),n=safeNumber($('#percentBase').value,NaN);if(!Number.isFinite(p)||!Number.isFinite(n))return showResult('Enter valid numbers.');showResult(`<span class="result-big">${(p*n/100).toLocaleString(undefined,{maximumFractionDigits:8})}</span><br>${p}% of ${n} is ${(p*n/100).toLocaleString()}.`);});
-  if(f.kind==='tip')on('calculateTip','click',()=>{const bill=safeNumber($('#tipBill').value,NaN),rate=safeNumber($('#tipRate').value,NaN),people=Math.max(1,Math.floor(safeNumber($('#tipPeople').value,1)));if(!Number.isFinite(bill)||!Number.isFinite(rate)||bill<0||rate<0)return showResult('Enter valid bill and tip amounts.');const tip=bill*rate/100,total=bill+tip;showResult(`<span class="result-big">${formatMoney(total/people)}</span><br>Tip: ${formatMoney(tip)} · Total: ${formatMoney(total)} · Each pays ${formatMoney(total/people)}.`);});
-  if(f.kind==='discount'||f.kind==='tax')on('calculatePrice','click',()=>{const price=safeNumber($('#priceOriginal').value,NaN),rate=safeNumber($('#priceRate').value,NaN);if(!Number.isFinite(price)||!Number.isFinite(rate)||price<0||rate<0)return showResult('Enter valid amounts.');const delta=price*rate/100,total=f.kind==='tax'?price+delta:price-delta;showResult(`<span class="result-big">${formatMoney(total)}</span><br>${f.kind==='tax'?'Tax':'Savings'}: ${formatMoney(delta)} · Original: ${formatMoney(price)}.`);});
-  if(f.kind==='loan')on('calculateLoan','click',()=>{const amount=safeNumber($('#loanAmount').value,NaN),rate=safeNumber($('#loanRate').value,NaN)/1200,months=safeNumber($('#loanYears').value,NaN)*12;if(!Number.isFinite(amount)||!Number.isFinite(rate)||!Number.isFinite(months)||amount<=0||months<=0||rate<0)return showResult('Enter a positive loan amount and term.');const payment=rate===0?amount/months:amount*rate/(1-Math.pow(1+rate,-months));showResult(`<span class="result-big">${formatMoney(payment)} / month</span><br>Estimated total: ${formatMoney(payment*months)} · Interest: ${formatMoney(payment*months-amount)}.`);});
-  if(f.kind==='unit'){const group=f.extra||'length';on('convertUnit','click',()=>{try{const n=convertUnit($('#unitValue').value,$('#unitFrom').value,$('#unitTo').value,group);showResult(`<span class="result-big">${n.toLocaleString(undefined,{maximumFractionDigits:10})} ${$('#unitTo').value}</span>`);}catch(e){showResult(escapeHtml(e.message));}});on('swapUnits','click',()=>{const a=$('#unitFrom'),b=$('#unitTo'),v=a.value;a.value=b.value;b.value=v;});}
-  if(f.kind==='text'){on('runText','click',()=>{const out=transformText($('#textInput').value,$('#textMode').value);if(typeof out==='object')showResult(`<b>${out.words}</b> words · <b>${out.characters}</b> characters · <b>${out.charactersNoSpaces}</b> without spaces · <b>${out.lines}</b> lines · about <b>${out.readingMinutes}</b> min reading`);else showResult(`<pre style="white-space:pre-wrap;margin:0;color:var(--text)">${escapeHtml(out)}</pre>`);});on('copyTextResult','click',()=>{const mode=$('#textMode').value;const out=transformText($('#textInput').value,mode);copyText(typeof out==='object'?JSON.stringify(out,null,2):out);});}
-  if(f.kind==='json'){const run=minify=>{try{const obj=JSON.parse($('#jsonInput').value);const out=JSON.stringify(obj,nullify(minify)?undefined:2);$('#jsonInput').value=out;showResult(`<span style="color:#a8ecc8">Valid JSON</span><br>${out.length.toLocaleString()} characters · ${minify?'minified':'formatted'}.`);}catch(e){showResult(`<span style="color:#ff948b">${escapeHtml(e.message)}</span>`);}};on('formatJson','click',()=>run(false));on('minifyJson','click',()=>run(true));on('copyJson','click',()=>copyText($('#jsonInput').value));}
-  if(f.kind==='base64'){on('baseEncode','click',()=>{const v=$('#baseInput').value;showResult(`<pre style="white-space:pre-wrap;margin:0;color:var(--text)">${btoa(unescape(encodeURIComponent(v)))}</pre>`);});on('baseDecode','click',()=>{try{showResult(`<pre style="white-space:pre-wrap;margin:0;color:var(--text)">${escapeHtml(decodeURIComponent(escape(atob($('#baseInput').value.trim()))))}</pre>`);}catch{showResult('<span style="color:#ff948b">That is not valid Base64 text.</span>');}});on('baseCopy','click',()=>copyText($('#resultValue')?.innerText||''));}
-  if(f.kind==='url'){on('urlEncode','click',()=>showResult(`<pre style="white-space:pre-wrap;margin:0;color:var(--text)">${escapeHtml(encodeURIComponent($('#urlInput').value))}</pre>`));on('urlDecode','click',()=>{try{showResult(`<pre style="white-space:pre-wrap;margin:0;color:var(--text)">${escapeHtml(decodeURIComponent($('#urlInput').value))}</pre>`);}catch{showResult('<span style="color:#ff948b">Invalid encoded URL component.</span>');}});on('urlCopy','click',()=>copyText($('#resultValue')?.innerText||''));}
-  if(f.kind==='password'){let latest='';on('generatePassword','click',()=>{try{latest=createPassword($('#passwordLength').value,{lower:$('#pwLower').checked,upper:$('#pwUpper').checked,numbers:$('#pwNumbers').checked,symbols:$('#pwSymbols').checked});showResult(`<span class="result-big" style="font-size:16px;letter-spacing:.2px;word-break:break-all">${escapeHtml(latest)}</span>`);}catch(e){showResult(escapeHtml(e.message));}});on('copyPassword','click',()=>copyText(latest));}
-  if(f.kind==='uuid'){let latest='';on('generateUuid','click',()=>{latest=crypto.randomUUID?crypto.randomUUID(): 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16);});showResult(`<span class="result-big" style="font-size:15px;letter-spacing:0">${latest}</span>`);});on('copyUuid','click',()=>copyText(latest));}
-  if(f.kind==='timestamp'){on('timestampToDate','click',()=>{const n=safeNumber($('#timestampInput').value,NaN);if(!Number.isFinite(n))return showResult('Enter a Unix timestamp.');const d=new Date(n*1000);if(Number.isNaN(d.getTime()))return showResult('Timestamp is outside the supported date range.');showResult(`<span class="result-big" style="font-size:15px">${d.toLocaleString()}</span><br>ISO: ${d.toISOString()} · Milliseconds: ${d.getTime()}.`);});on('dateToTimestamp','click',()=>{const d=new Date();$('#timestampInput').value=Math.floor(d.getTime()/1000);showResult(`${Math.floor(d.getTime()/1000)} seconds<br>${d.toISOString()}`);});}
-  if(f.kind==='color'){on('colorPicker','input',()=>$('#hexColor').value=$('#colorPicker').value);on('convertColor','click',()=>{try{const rgb=hexToRgb($('#hexColor').value),hsl=rgbToHsl(rgb);showResult(`<b>HEX</b> #${[rgb.r,rgb.g,rgb.b].map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase()}<br><b>RGB</b> ${rgb.r}, ${rgb.g}, ${rgb.b}<br><b>HSL</b> ${hsl.h}°, ${hsl.s}%, ${hsl.l}%`);}catch(e){showResult(escapeHtml(e.message));}});on('copyColor','click',()=>copyText($('#hexColor').value));}
-  if(f.kind==='lorem'){let latest='';on('generateLorem','click',()=>{const count=Math.max(1,Math.min(12,Math.floor(safeNumber($('#loremCount').value,3))));const text='Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer vitae sem sed justo posuere fermentum. Curabitur commodo, lectus sed blandit aliquet, arcu nisi consequat magna, vitae finibus sapien nisl sed arcu.';latest=Array.from({length:count},()=>text).join('\n\n');showResult(`<pre style="white-space:pre-wrap;margin:0;color:var(--text)">${latest}</pre>`);});on('copyLorem','click',()=>copyText(latest));}
-  if(f.kind==='timer')bindTimer(on);
-  if(f.kind==='stopwatch')bindStopwatch(on);
-  if(f.kind==='notes'){on('notesInput','input',()=>{state.notes=$('#notesInput').value;saveState();$('#noteStatus').textContent='Saved automatically on this device.';});on('saveNote','click',()=>{state.notes=$('#notesInput').value;saveState();toast('Note saved.');});on('copyNote','click',()=>copyText($('#notesInput').value));}
-  if(f.kind==='todo'){const add=()=>{const text=$('#todoInput').value.trim();if(!text)return;state.todos.push({text,done:false});saveState();$('#todoInput').value='';$('#todoList').innerHTML=renderTodos();bindTodoChecks();};on('addTodo','click',add);on('todoInput','keydown',e=>{if(e.key==='Enter')add();});on('clearDone','click',()=>{state.todos=state.todos.filter(t=>!t.done);saveState();$('#todoList').innerHTML=renderTodos();bindTodoChecks();});bindTodoChecks();}
-  if(f.kind==='date')on('dateDiff','click',()=>{try{const n=formatDateDiff($('#dateStart').value,$('#dateEnd').value);showResult(`<span class="result-big">${Math.abs(n).toLocaleString()} days</span><br>${n===0?'Same day.':n>0?`${n} days from start to end.`:`${Math.abs(n)} days from end to start.`}`);}catch(e){showResult(escapeHtml(e.message));}});
-  if(f.kind==='age')on('calculateAge','click',()=>{const d=new Date(`${$('#birthDate').value}T00:00:00Z`),now=new Date();if(Number.isNaN(d.getTime())||d>now)return showResult('Choose a valid birth date in the past.');let y=now.getUTCFullYear()-d.getUTCFullYear(),m=now.getUTCMonth()-d.getUTCMonth(),days=now.getUTCDate()-d.getUTCDate();if(days<0){const prev=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));days+=prev.getUTCDate();m--;}if(m<0){m+=12;y--;}showResult(`<span class="result-big">${y} years</span><br>${m} months · ${days} days`);});
-  if(f.kind==='percentChange')on('calculateChange','click',()=>{const a=safeNumber($('#changeFrom').value,NaN),b=safeNumber($('#changeTo').value,NaN);if(!Number.isFinite(a)||!Number.isFinite(b)||a===0)return showResult('Enter valid values. The starting value cannot be zero.');const change=(b-a)/Math.abs(a)*100,delta=b-a;showResult(`<span class="result-big">${change>0?'+':''}${change.toFixed(2)}%</span><br>${delta>0?'Increase':delta<0?'Decrease':'No change'} of ${Math.abs(delta).toLocaleString()}.`);});
-  if(f.kind==='timezone')on('showTimezone','click',()=>{const z=$('#timezoneCity').value;const now=new Date();showResult(`<span class="result-big">${new Intl.DateTimeFormat(undefined,{timeZone:z,hour:'numeric',minute:'2-digit',hour12:true}).format(now)}</span><br>${new Intl.DateTimeFormat(undefined,{timeZone:z,dateStyle:'full'}).format(now)}<br>${z}`);});
-  if(f.kind==='csv'){let output='';on('csvToJson','click',()=>{try{output=JSON.stringify(csvToJson($('#csvInput').value),null,2);showResult(`<pre style="white-space:pre-wrap;margin:0;color:var(--text)">${escapeHtml(output)}</pre>`);}catch(e){showResult(`<span style="color:#ff948b">${escapeHtml(e.message)}</span>`);}});on('jsonToCsv','click',()=>{try{output=jsonToCsv($('#csvInput').value);showResult(`<pre style="white-space:pre-wrap;margin:0;color:var(--text)">${escapeHtml(output)}</pre>`);}catch(e){showResult(`<span style="color:#ff948b">${escapeHtml(e.message)}</span>`);}});on('copyCsvOutput','click',()=>copyText(output));}
-  if(f.kind==='hash'){let digest='';on('makeHash','click',async()=>{try{if(!crypto.subtle)throw new Error('Web Crypto is unavailable in this context. Run the desktop build or use HTTPS.');const bytes=new TextEncoder().encode($('#hashInput').value);const hash=await crypto.subtle.digest('SHA-256',bytes);digest=[...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');showResult(`<span style="word-break:break-all">${digest}</span>`);}catch(e){showResult(escapeHtml(e.message));}});on('copyHash','click',()=>copyText(digest));}
-  if(f.kind==='regex')on('runRegex','click',()=>{try{const pattern=new RegExp($('#regexPattern').value,$('#regexFlags').value);const text=$('#regexInput').value;const matches=[...text.matchAll(pattern)].slice(0,100);showResult(matches.length?`<b>${matches.length}</b> match(es)<br><pre style="white-space:pre-wrap;margin:7px 0 0;color:var(--text)">${matches.map(m=>escapeHtml(m[0])).join('\n')}</pre>`:'No matches found.');}catch(e){showResult(`<span style="color:#ff948b">${escapeHtml(e.message)}</span>`);}});
-  if(f.kind==='markdown'){const render=()=>{let s=escapeHtml($('#markdownInput').value);s=s.replace(/^### (.+)$/gm,'<h4>$1</h4>').replace(/^## (.+)$/gm,'<h3>$1</h3>').replace(/^# (.+)$/gm,'<h2>$1</h2>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*(.+?)\*/g,'<em>$1</em>').replace(/_(.+?)_/g,'<em>$1</em>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/^- (.+)$/gm,'<li>$1</li>').replace(/(<li>.*<\/li>\n?)+/g,m=>`<ul>${m}</ul>`).replace(/\n/g,'<br>');$('#markdownPreview').innerHTML=s;};on('previewMarkdown','click',render);on('copyMarkdown','click',()=>copyText($('#markdownInput').value));render();}
-  if(f.kind==='image')bindImage(on);
-  if(f.kind==='imageBase64'){let dataUrl='';on('baseImageFile','change',()=>{const file=$('#baseImageFile').files?.[0];if(!file)return;if(!file.type.startsWith('image/'))return showResult('Choose an image file.');const reader=new FileReader();reader.onload=()=>{dataUrl=String(reader.result||'');showResult(`<pre style="white-space:pre-wrap;word-break:break-all;margin:0;color:var(--text)">${escapeHtml(dataUrl.slice(0,1200))}${dataUrl.length>1200?'…':''}</pre><br>${dataUrl.length.toLocaleString()} characters total.`);};reader.readAsDataURL(file);});on('copyImageData','click',()=>copyText(dataUrl));}
-  if(f.kind==='random'){on('pickRandom','click',()=>{const values=$('#randomItems').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!values.length)return showResult('Add at least one option.');showResult(`<span class="result-big">${escapeHtml(values[Math.floor(Math.random()*values.length)])}</span>`);});on('flipCoin','click',()=>showResult(`<span class="result-big">${Math.random()<.5?'Heads':'Tails'}</span>`));on('rollDice','click',()=>showResult(`<span class="result-big">${1+Math.floor(Math.random()*6)}</span>`));on('generateRandomNumber','click',()=>{const min=Math.ceil(safeNumber($('#randomMin').value,NaN)),max=Math.floor(safeNumber($('#randomMax').value,NaN));if(!Number.isFinite(min)||!Number.isFinite(max)||max<min)return showResult('Enter a valid range.');showResult(`<span class="result-big">${Math.floor(Math.random()*(max-min+1))+min}</span>`);});}
-  if(f.kind==='worldclock')renderWorldClocks();
-}
-function nullify(value){return value===true;}
-function formatMoney(value){return new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'}).format(value);}
-function bindTimer(on){
-  timerRemaining=timerTotal=Math.max(1,Math.min(180,Math.floor(safeNumber($('#timerMinutes').value,25))))*60;timerRunning=false;
-  const paint=()=>{$('#timerValue').textContent=`${String(Math.floor(timerRemaining/60)).padStart(2,'0')}:${String(timerRemaining%60).padStart(2,'0')}`;$('#timerProgress').style.width=`${100*(1-timerRemaining/timerTotal)}%`;};paint();
-  on('timerMinutes','change',()=>{if(timerRunning)return;timerRemaining=timerTotal=Math.max(1,Math.min(180,Math.floor(safeNumber($('#timerMinutes').value,25))))*60;paint();});
-  on('timerStart','click',()=>{if(timerRunning){clearInterval(timerInterval);timerInterval=null;timerRunning=false;$('#timerStart').textContent='Resume';$('#timerStatus').textContent='Paused. Take a breath.';return;}if(timerRemaining<=0)timerRemaining=timerTotal;timerRunning=true;$('#timerStart').textContent='Pause';$('#timerStatus').textContent='Focus mode: on.';timerInterval=setInterval(()=>{timerRemaining=Math.max(0,timerRemaining-1);paint();if(timerRemaining===0){clearInterval(timerInterval);timerInterval=null;timerRunning=false;$('#timerStart').textContent='Start again';$('#timerStatus').textContent='Session complete. Nice work.';toast('Focus session complete.');}},1000);});
-  on('timerReset','click',()=>{clearInterval(timerInterval);timerInterval=null;timerRunning=false;timerRemaining=timerTotal;$('#timerStart').textContent='Start focus';$('#timerStatus').textContent='Ready when you are.';paint();});
-}
-function bindStopwatch(on){
-  stopwatchStart=0;stopwatchAccumulated=0;stopwatchLaps=[];const paint=()=>{$('#stopwatchValue').textContent=formatStopwatch(stopwatchAccumulated+(stopwatchInterval?Date.now()-stopwatchStart:0));};
-  on('stopwatchStart','click',()=>{if(stopwatchInterval){stopwatchAccumulated+=Date.now()-stopwatchStart;clearInterval(stopwatchInterval);stopwatchInterval=null;$('#stopwatchStart').textContent='Resume';paint();}else{stopwatchStart=Date.now();stopwatchInterval=setInterval(paint,100);$('#stopwatchStart').textContent='Pause';}});
-  on('stopwatchLap','click',()=>{const t=stopwatchAccumulated+(stopwatchInterval?Date.now()-stopwatchStart:0);if(!t)return;stopwatchLaps.unshift(t);$('#stopwatchLaps').innerHTML=stopwatchLaps.map((x,i)=>`<div class="todo-row"><span>Lap ${stopwatchLaps.length-i}</span><span style="margin-left:auto">${formatStopwatch(x)}</span></div>`).join('');});
-  on('stopwatchReset','click',()=>{clearInterval(stopwatchInterval);stopwatchInterval=null;stopwatchStart=0;stopwatchAccumulated=0;stopwatchLaps=[];$('#stopwatchStart').textContent='Start';$('#stopwatchLaps').innerHTML='';paint();});
-}
-function formatStopwatch(ms){const tenths=Math.floor(ms/100)%10,seconds=Math.floor(ms/1000)%60,minutes=Math.floor(ms/60000);return `${String(minutes).padStart(2,'0')}:${String(seconds).padStart(2,'0')}.${tenths}`;}
-function bindTodoChecks(){ $$('[data-todo]').forEach(input=>input.addEventListener('change',()=>{const i=Number(input.dataset.todo);if(state.todos[i])state.todos[i].done=input.checked;saveState();input.closest('.todo-row').classList.toggle('done',input.checked);})); }
-function bindImage(on){
-  let image=null;on('imageFile','change',()=>{const file=$('#imageFile').files?.[0];if(!file)return;if(!file.type.startsWith('image/'))return toast('Choose an image file.','error');const url=URL.createObjectURL(file);image=new Image();image.onload=()=>{$('#imagePreview').innerHTML=`<img class="preview-image" src="${url}" alt="Selected image preview"><p class="inline-message">Original size: ${image.width} × ${image.height}px · ${(file.size/1024).toFixed(1)} KB</p>`;$('#imageWidth').value=image.width;$('#imageHeight').value=image.height;};image.onerror=()=>toast('Could not read that image.','error');image.src=url;});
-  on('resizeImage','click',()=>{if(!image)return toast('Choose an image first.','error');let w=Math.max(1,Math.min(12000,Math.floor(safeNumber($('#imageWidth').value,image.width)))),h=Math.max(1,Math.min(12000,Math.floor(safeNumber($('#imageHeight').value,image.height))));if($('#imageKeepRatio').checked){const ratio=image.width/image.height;if(w/h>ratio)w=Math.round(h*ratio);else h=Math.round(w/ratio);}const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(image,0,0,w,h);canvas.toBlob(blob=>{if(!blob)return toast('Could not export this image.','error');const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='mount-resized.png';link.click();URL.revokeObjectURL(link.href);toast(`Exported ${w} × ${h} image.`);},'image/png');});
-}
-function renderWorldClocks(){const zones=['America/Los_Angeles','America/New_York','Europe/London','Europe/Paris','Asia/Tokyo','Australia/Sydney'];const paint=()=>{$('#worldClocks').innerHTML=zones.map(z=>`<div class="todo-row"><span>${z.split('/').pop().replaceAll('_',' ')}</span><strong style="margin-left:auto;color:var(--text)">${new Intl.DateTimeFormat(undefined,{timeZone:z,hour:'numeric',minute:'2-digit',hour12:true}).format(new Date())}</strong></div>`).join('');};paint();if(worldClockInterval)clearInterval(worldClockInterval);worldClockInterval=setInterval(()=>{if(!$('#worldClocks')||!$('#modalBackdrop').classList.contains('open')){clearInterval(worldClockInterval);worldClockInterval=null;return;}paint();},30000);}
-function exportWorkspace(){const blob=new Blob([JSON.stringify({...state,exportedAt:new Date().toISOString(),version:'1.0.0'},null,2)],{type:'application/json'});downloadBlob(blob,'mount-backup.json');toast('Workspace backup exported.');}
-function importWorkspace(e){const file=e.target.files?.[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{try{const data=JSON.parse(reader.result);state={...defaults,...state,favorites:Array.isArray(data.favorites)?data.favorites.filter(getFeature):state.favorites,recent:Array.isArray(data.recent)?data.recent.filter(getFeature):state.recent,notes:typeof data.notes==='string'?data.notes:state.notes,todos:Array.isArray(data.todos)?data.todos.filter(t=>t&&typeof t.text==='string').map(t=>({text:t.text.slice(0,500),done:!!t.done})):state.todos};saveState();renderAll();toast('Workspace backup imported.');}catch{toast('That backup file is not valid Mount JSON.','error');}e.target.value='';};reader.readAsText(file);}
-function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function closeMobileNav(){$('#sidebar').classList.remove('open');$('#scrim').classList.remove('show');}
-
-// Global interactions
-$('#sidebar').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(b)switchPage(b.dataset.page);});
-$('#toolGrid').addEventListener('click',e=>{const fav=e.target.closest('[data-favorite]');if(fav){e.stopPropagation();toggleFavorite(fav.dataset.favorite);return;}const card=e.target.closest('[data-open]');if(card)openTool(card.dataset.open);});
-$('#toolGrid').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-open]')){e.preventDefault();openTool(e.target.dataset.open);}});
-$('#quickGrid').addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)openTool(b.dataset.open);});
-$('#categoryChips').addEventListener('click',e=>{const b=e.target.closest('[data-chip]');if(!b)return;activeCategory=b.dataset.chip;activePage=activeCategory==='All tools'?'all':`category:${activeCategory}`;renderNav();renderTools();});
-$('#globalSearch').addEventListener('input',()=>{const q=$('#globalSearch').value.trim();activePage='all';activeCategory='All tools';$('#inlineSearch').value=q;renderNav();renderTools();});
-$('#globalSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){const q=$('#globalSearch').value.trim();if(q){const exact=features.find(f=>f.title.toLowerCase()===q.toLowerCase());if(exact)openTool(exact.id);else openExternal(`https://www.google.com/search?q=${encodeURIComponent(q)}`);}}if(e.key==='Escape'){$('#globalSearch').value='';$('#inlineSearch').value='';renderTools();}});
-$('#inlineSearch').addEventListener('input',()=>renderTools());$('#sortSelect').addEventListener('change',renderTools);
-$('#clearFilters').addEventListener('click',()=>{$('#globalSearch').value='';$('#inlineSearch').value='';activePage='all';activeCategory='All tools';renderNav();renderTools();});
-$('#themeToggle').addEventListener('click',toggleTheme);$('#focusSearch').addEventListener('click',()=>$('#globalSearch').focus());$('#editFavorites').addEventListener('click',()=>switchPage('favorites'));
-$('#modalClose').addEventListener('click',closeTool);$('#modalDone').addEventListener('click',closeTool);$('#modalBackdrop').addEventListener('click',e=>{if(e.target===$('#modalBackdrop'))closeTool();});
-$('#mobileMenu').addEventListener('click',()=>{$('#sidebar').classList.add('open');$('#scrim').classList.add('show');});$('#mobileClose').addEventListener('click',closeMobileNav);$('#scrim').addEventListener('click',closeMobileNav);
-$('#globalSearch').addEventListener('keydown',e=>{if(e.key==='Escape')$('#globalSearch').blur();});
-document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#globalSearch').focus();}if(e.key==='Escape'&&$('#modalBackdrop').classList.contains('open'))closeTool();});
-
-renderAll();
+});
+$('theme').onclick=$('mode').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';saveState();theme()};
+$('motion').onchange=e=>{state.motion=e.target.checked;saveState();theme()};
+$('export').onclick=()=>downloadBlob(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),'mount-backup.json');
+$('import').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{
+    if(file.size>10000000)throw Error();
+    const data=JSON.parse(await file.text());
+    if(!Array.isArray(data.favorites)||!Array.isArray(data.todos)||typeof data.notes!=='string')throw Error();
+    if(!confirm('Replace this workspace with the selected backup?'))return;
+    state=clean(data);saveState();theme();render();toast('Backup imported');
+  }catch{toast('Choose a valid Mount backup under 10 MB.','error')}
+};
+$('reset').onclick=()=>{if(confirm('Permanently clear your notes, tasks, favorites and settings?')){state=clean({});saveState();theme();go('Overview')}};
+theme();render();

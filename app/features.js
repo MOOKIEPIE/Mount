@@ -1,6 +1,7 @@
 const make = (category, entries) => entries.map(([id,title,desc,icon,kind='search',extra='']) => ({id,title,desc,icon,category,kind,extra}));
 
 export const categories = [
+  {name:'Gaming',icon:'game',color:'coral'},
   {name:'Discover',icon:'⌕',color:'coral'},
   {name:'Productivity',icon:'◷',color:'violet'},
   {name:'Text & Writing',icon:'✎',color:'blue'},
@@ -11,6 +12,17 @@ export const categories = [
 ];
 
 export const features = [
+  ...make('Gaming',[
+    ['clip','Instant replay','Save up to 30 seconds of gameplay.','video','game'],
+    ['zip','File compressor','Pack mods, saves and screenshots into a ZIP.','zip','game'],
+    ['reaction','Reaction test','Measure your response time in milliseconds.','bolt','game'],
+    ['aim','Aim trainer','Hit moving targets in a 15-second round.','target','game'],
+    ['cps','Click speed','Test your clicks per second over five seconds.','mouse','game'],
+    ['edpi','Sensitivity converter','Keep your aim consistent when switching DPI.','sliders','game'],
+    ['frames','Frame time','Convert FPS to milliseconds per frame.','pulse','game'],
+    ['teams','Team builder','Shuffle players into balanced groups.','teams','game'],
+    ['crosshair','Crosshair maker','Design and export a transparent PNG.','target','game']
+  ]),
   ...make('Discover',[
     ['web-search','Search the web','Find answers across the open web.','⌕','search',''],
     ['quick-answers','Quick answers','Search a question and get straight to the useful bits.','✦','search','quick answer'],
@@ -45,7 +57,7 @@ export const features = [
     ['notes','Quick notes','Write notes that stay on this device.','✎','notes'],
     ['pomodoro','Pomodoro timer','Work in focused sprints with short breaks.','◷','timer'],
     ['stopwatch','Stopwatch','Track elapsed time with lap splits.','◴','stopwatch'],
-    ['countdown','Countdown','Count down to a date or event.','◷','date'],
+    ['countdown','Countdown','Find the days left until an event.','◷','date'],
     ['date-planner','Date calculator','Add days or measure the gap between dates.','▦','date'],
     ['time-zones','Time zones','Check the local time in another city.','◉','timezone'],
     ['meeting-agenda','Meeting agenda','Find a clean agenda structure.','▤','search','meeting agenda template'],
@@ -128,7 +140,7 @@ export const features = [
     ['bmi-calculator','BMI calculator','Open a simple BMI calculator reference.','▣','search','BMI calculator']
   ]),
   ...make('Files & Media',[
-    ['image-resizer','Image resizer','Resize a picture and export it from your browser.','▧','image'],
+    ['image-resizer','Image resizer','Resize an image and save a PNG.','▧','image'],
     ['image-to-base64','Image to Base64','Turn an image file into a data URL without uploading it.','64','imageBase64'],
     ['csv-json','CSV to JSON','Convert CSV rows into JSON objects.','▤','csv'],
     ['json-csv','JSON to CSV','Turn a simple JSON array into a CSV file.','⇄','csv'],
@@ -143,7 +155,7 @@ export const features = [
     ['photo-metadata','Photo metadata','Find tools to inspect image metadata.','◉','search','image EXIF metadata viewer'],
     ['file-hash','File checksum','Find a file hash checker for local files.','⌗','search','file checksum SHA256'],
     ['file-compare','File compare','Find a tool to compare two files.','⇄','search','file compare online'],
-    ['archive-tools','Archive utilities','Find ZIP and archive management helpers.','▧','search','zip archive tools']
+    ['archive-tools','ZIP compressor','Compress files into a ZIP on your computer.','zip','game']
   ]),
   ...make('Everyday',[
     ['currency','Currency conversion','Look up current exchange rates and convert money.','＄','search','currency converter'],
@@ -165,6 +177,6 @@ export const features = [
     ['music-finder','Music finder','Find artists, tracks and playlists.','♫','search','music discovery'],
     ['gift-ideas','Gift ideas','Search ideas for a person, hobby or occasion.','◇','search','gift ideas'],
     ['unit-quick','Quick unit conversion','Find a converter for everyday measurements.','↔','unit','length'],
-    ['help-center','Mount help center','Search tips and guides for using Mount.','?','search','Mount utility hub help']
+    ['help-center','Mount help center','Open Mount’s guide on GitHub.','?','search','Mount utility hub help']
   ])
 ];

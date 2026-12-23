@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-const required = ['app/index.html','app/styles.css','app/app.js','app/features.js','app/core.js','src-tauri/tauri.conf.json'];
+const required = ['app/webm.js','app/tools.js','app/gaming.js','app/replay.js','app/icons.js','app/links.js','app/assets/ridge.webp','app/index.html','app/styles.css','app/app.js','app/features.js','app/core.js','src-tauri/tauri.conf.json'];
 const missing = required.filter(file => !fs.existsSync(path.resolve(file)));
 if (missing.length) { console.error('Missing build files:', missing.join(', ')); process.exit(1); }
 const { features } = await import('../app/features.js');
