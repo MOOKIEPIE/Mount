@@ -54,8 +54,8 @@ function game(id,root){
       finish(elapsed+' ms',elapsed);
     }else if(now-begin>=(aim?15000:5000))end();
     else if(aim){
-      if(e.target.classList.contains('dot')){note.textContent=++count+' hits';target()}
-    }else zone.textContent=++count+' clicks';
+      if(e.target.classList.contains('dot')){note.textContent=++count+(count===1?' hit':' hits');target()}
+    }else zone.textContent=++count+(count===1?' click':' clicks');
   };
   return ()=>clearTimeout(timer);
 }

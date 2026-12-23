@@ -196,3 +196,24 @@ $('import').onchange=async e=>{
 };
 $('reset').onclick=()=>{if(confirm('Permanently clear your notes, tasks, favorites and settings?')){state=clean({});saveState();theme();go('Overview')}};
 theme();render();
+
+// Avoid repeatedly trimming and restoring memory during quick task switches.
+// Capture needs a steady frame cadence even when the game has focus.
+if(window.__TAURI__){
+  let timer,low=false;
+  function memoryMode(next){
+    if(next===low)return;
+    low=next;
+    window.__TAURI__.core.invoke('memory_mode',{low}).catch(()=>{});
+  }
+  function schedule(){
+    clearTimeout(timer);
+    if(!$('recording').hidden||(!document.hidden&&document.hasFocus()))memoryMode(false);
+    else timer=setTimeout(()=>memoryMode(true),5000);
+  }
+  window.addEventListener('focus',schedule);
+  window.addEventListener('blur',schedule);
+  document.addEventListener('visibilitychange',schedule);
+  new MutationObserver(schedule).observe($('recording'),{attributes:true,attributeFilter:['hidden']});
+  schedule();
+}

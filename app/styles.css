@@ -144,3 +144,10 @@ textarea{resize:vertical;min-height:130px;line-height:1.55}
 @media(max-width:625px){#grid{grid-template-columns:1fr}#quick{display:flex;overflow-x:auto;padding:5px 0}.quick{min-width:112px}h1{display:none}.search{flex:1}.row{gap:6px}#filter{order:4;min-width:100%;justify-content:center}#filter button{flex:1}#sort{margin-left:auto}.hero{padding:19px}.hero p{max-width:190px;font-size:14px}.hero:before{background-position:67% center}.hero h2{font-size:29px}.list .tag{display:none}.list .tile{display:none}.dialogHead,#modalBody{padding:16px}}
 body.quiet *,body.quiet,body.quiet *::before,body.quiet dialog::backdrop{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:reduce){*,*::before,dialog::backdrop{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.quiet) dialog{transition:display .16s allow-discrete,overlay .16s allow-discrete,opacity .16s,transform .16s}
+  body:not(.quiet) dialog:not([open]){opacity:0;transform:translateY(5px) scale(.98)}
+  body:not(.quiet) .nav.active svg,body:not(.quiet) #theme svg{animation:pop .27s var(--curve)}
+}
+#markdownPreview{font-size:14px!important}
+#modalBody pre{overflow-wrap:anywhere}

@@ -17,6 +17,7 @@ try {
     window.links=[];
     window.__TAURI__={core:{invoke:async(cmd,payload)=>{
       if(cmd==='open_url')window.links.push(payload.url);
+      if(cmd==='save_replay'){window.clip=payload;return 'Videos/Mount/test.webm'}
       if(cmd==='compress_files')return [4096,1024,'Mount.zip'];
     }}};
   });
@@ -52,14 +53,45 @@ try {
     if(f.id==='frames'){await page.fill('#fps','100');assert.equal(await page.inputValue('#ms'),'10')}
     if(f.id==='teams'){await page.fill('#players','One\nTwo\nThree');await click('#run');assert.match(await page.textContent('#output'),/Team 2/)}
     if(f.id==='reaction'){await click('.zone');await click('.zone');assert.match(await page.textContent('#modalBody'),/Too early/)}
-    if(f.id==='aim'){await click('.zone');await click('.dot');assert.match(await page.textContent('#modalBody'),/1 hits/)}
-    if(f.id==='cps'){await click('.zone');await click('.zone');assert.match(await page.textContent('#modalBody'),/1 clicks/)}
+    if(f.id==='aim'){await click('.zone');await click('.dot');assert.match(await page.textContent('#modalBody'),/1 hit/)}
+    if(f.id==='cps'){await click('.zone');await click('.zone');assert.match(await page.textContent('#modalBody'),/1 click/)}
     if(f.id==='clip')assert.equal(await page.isVisible('#recording'),false);
     if(f.id==='json-format'){await click('#minifyJson');await click('#formatJson');assert.match(await page.inputValue('#jsonInput'),/\n  "/)}
     if(f.id==='web-search'){await page.fill('#webQuery','a & b');await click('#searchGoogle');assert.equal(new URL(await page.evaluate(()=>window.links.at(-1))).searchParams.get('q'),'a & b')}
     await page.keyboard.press('Escape');
     assert.equal(await page.isVisible('dialog'),false);
   }
+  // Feed the real Edge encoder a deterministic local canvas instead of a desktop.
+  await page.evaluate(()=>{
+    const surface=document.createElement('canvas');
+    surface.width=320;surface.height=180;
+    const ctx=surface.getContext('2d');
+    let i=0;
+    navigator.mediaDevices.getDisplayMedia=async()=>{
+      window.fakeStream=surface.captureStream(24);
+      window.paintTimer=setInterval(()=>{ctx.fillStyle='hsl('+(++i%360)+' 60% 50%)';ctx.fillRect(0,0,320,180)},42);
+      return window.fakeStream;
+    };
+  });
+  await search('clip');await click('#start');
+  await page.waitForSelector('#recording:not([hidden])',{state:'attached',timeout:6000});
+  await page.keyboard.press('Escape');
+  await click('#recording');
+  await click('#save');
+  await page.waitForFunction(()=>window.clip?.byteLength>100,null,{timeout:5000});
+  await click('#stop');
+  assert.equal(await page.evaluate(()=>{
+    clearInterval(window.paintTimer);
+    return window.fakeStream.getVideoTracks()[0].readyState;
+  }),'ended');
+  assert.ok(await page.evaluate(async()=>{
+    const video=document.createElement('video');
+    video.muted=true;
+    video.src=URL.createObjectURL(new Blob([window.clip],{type:'video/webm'}));
+    try {await video.play();return video.videoWidth===320&&video.videoHeight===180}
+    finally {video.pause();URL.revokeObjectURL(video.src)}
+  }));
+  await page.keyboard.press('Escape');
   await click('[data-page="All tools"]');
   assert.equal(await page.locator('.card').count(),12);
   await click('[data-step="1"]');await click('[data-layout=list]');await click('#theme');

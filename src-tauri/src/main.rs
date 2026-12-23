@@ -84,10 +84,33 @@ async fn compress_files() -> Result<Option<(u64, u64, String)>, String> {
     }).await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn memory_mode(window: tauri::WebviewWindow, low: bool) {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+        // SAFETY: with_webview dispatches to the owning UI thread. The controller
+        // is used only inside this callback. Older runtimes can skip the hint.
+        let _ = window.with_webview(move |webview| unsafe {
+            if let Ok(view) = webview.controller().CoreWebView2() {
+                if let Ok(memory) = view.cast::<ICoreWebView2_19>() {
+                    let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW }
+                        else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+                    let _ = memory.SetMemoryUsageTargetLevel(level);
+                }
+            }
+        });
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![open_url, replay_shortcut, save_replay, compress_files])
+        .invoke_handler(tauri::generate_handler![open_url, replay_shortcut, save_replay, compress_files, memory_mode])
         .run(tauri::generate_context!())
         .expect("error while running Mount");
 }
