@@ -15,8 +15,14 @@ try {
   page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text())});
   await page.addInitScript(()=>{
     window.links=[];
-    window.__TAURI__={core:{invoke:async(cmd,payload)=>{
-      if(cmd==='open_url')window.links.push(payload.url);
+    window.__TAURI__={event:{listen:async(name,handler)=>{
+      if(name==='save-clip')window.hotkey=handler;
+      return ()=>{window.hotkey=null};
+    }},core:{invoke:async(cmd,payload)=>{
+      if(cmd==='open_url'){
+        if(window.blockLaunch)throw Error("No browser configured");
+        window.links.push(payload.url);
+      }
       if(cmd==='save_replay'){window.clip=payload;return 'Videos/Mount/test.webm'}
       if(cmd==='compress_files')return [4096,1024,'Mount.zip'];
     }}};
@@ -61,6 +67,11 @@ try {
     await page.keyboard.press('Escape');
     assert.equal(await page.isVisible('dialog'),false);
   }
+  await page.evaluate(()=>{window.blockLaunch=true});
+  await search('maps');
+  assert.equal(await page.inputValue('[aria-label="Web address"]'),destination('maps'));
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>{window.blockLaunch=false});
   // Feed the real Edge encoder a deterministic local canvas instead of a desktop.
   await page.evaluate(()=>{
     const surface=document.createElement('canvas');
@@ -79,7 +90,10 @@ try {
   await click('#recording');
   await click('#save');
   await page.waitForFunction(()=>window.clip?.byteLength>100,null,{timeout:5000});
+  await page.evaluate(()=>{window.clip=null;window.hotkey()});
+  await page.waitForFunction(()=>window.clip?.byteLength>100,null,{timeout:5000});
   await click('#stop');
+  assert.equal(await page.evaluate(()=>window.hotkey),null);
   assert.equal(await page.evaluate(()=>{
     clearInterval(window.paintTimer);
     return window.fakeStream.getVideoTracks()[0].readyState;

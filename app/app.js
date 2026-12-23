@@ -37,7 +37,25 @@ function downloadBlob(blob,name){
 }
 async function openExternal(url){
   try{await launch(url)}
-  catch{window.prompt('Could not launch your default browser. Copy this address to open it manually.',url)}
+  catch{
+    const field=document.createElement('input');
+    field.readOnly=true;field.value=url;
+    field.setAttribute('aria-label','Web address');
+    const message=document.createElement('p');
+    message.textContent='Could not start your browser. Copy the address below to open it manually.';
+    const fallback=document.createElement('div');
+    fallback.className='result-box';fallback.append(message,field);
+    if(dialog.open){
+      $('modalBody').querySelector('.linkFallback')?.remove();
+      fallback.classList.add('linkFallback');
+      $('modalBody').append(fallback);
+    }else{
+      $('title').textContent='Open in your browser';$('category').textContent='Web shortcut';
+      $('modalIcon').innerHTML=icon('globe',28);$('modalBody').replaceChildren(fallback);
+      dialog.showModal();
+    }
+    field.select();
+  }
 }
 function nav(name,n=''){
   return `<button class="nav" data-page="${name}">${icon(name)}${name}<small>${n}</small></button>`;

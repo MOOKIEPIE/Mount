@@ -10,13 +10,13 @@ const sites = {
   recipes:'www.allrecipes.com/', jobs:'www.indeed.com/', dictionary:'www.merriam-webster.com/',
   translate:'translate.google.com/', research:'scholar.google.com/', markets:'www.google.com/finance/',
   'reddit-trends':'www.reddit.com/r/popular/', 'daily-planner':'www.canva.com/planners/templates/daily/',
-  'meeting-agenda':'www.canva.com/documents/templates/meeting-agenda/', 'habit-tracker':'habitica.com/',
+  'meeting-agenda':'www.canva.com/documents/templates/agenda/', 'habit-tracker':'habitica.com/',
   'focus-sounds':'mynoise.net/', reminders:'tasks.google.com/', calendar:'calendar.google.com/',
   'email-writing':'www.grammarly.com/ai/ai-writing-tools/email-writer',
   'focus-mode':'todoist.com/productivity-methods/pomodoro-technique',
   'text-diff':'www.diffchecker.com/text-compare/', 'html-entities':'mothereff.in/html-entities',
   readability:'hemingwayapp.com/', 'character-map':'symbl.cc/', 'jwt-decoder':'jwt.io/',
-  'cron-helper':'crontab.guru/', 'sql-format':'sqlformat.org/', 'html-minify':'www.willpeavy.com/tools/minifier/',
+  'cron-helper':'crontab.guru/', 'sql-format':'sqlformat.org/', 'html-minify':'www.toptal.com/developers/html-minifier',
   'css-minify':'www.toptal.com/developers/cssminifier', 'js-minify':'www.toptal.com/developers/javascript-minifier',
   'http-status':'developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status', 'ip-lookup':'whatismyipaddress.com/',
   'dns-lookup':'dns.google/', 'git-guide':'git-scm.com/docs', 'npm-search':'www.npmjs.com/',
@@ -31,9 +31,9 @@ const sites = {
   'file-hash':'emn178.github.io/online-tools/sha256_checksum.html', 'file-compare':'www.diffchecker.com/',
   currency:'www.xe.com/currencyconverter/', 'grocery-list':'keep.google.com/', 'meal-planner':'www.eatthismuch.com/',
   'color-palette':'coolors.co/generate', 'zip-code':'tools.usps.com/zip-code-lookup.htm',
-  holidays:'www.timeanddate.com/holidays/', 'road-trip':'roadtrippers.com/', 'travel-checklist':'www.packtor.com/',
+  holidays:'www.timeanddate.com/holidays/', 'road-trip':'roadtrippers.com/', 'travel-checklist':'packtor.com/',
   'plant-care':'www.rhs.org.uk/plants', 'pet-care':'www.aspca.org/pet-care', 'movie-finder':'www.justwatch.com/',
-  'book-finder':'openlibrary.org/', 'music-finder':'open.spotify.com/search', 'gift-ideas':'www.etsy.com/gifts',
+  'book-finder':'openlibrary.org/', 'music-finder':'open.spotify.com/search', 'gift-ideas':'www.etsy.com/gift-mode',
   'help-center':'github.com/MOOKIEPIE/Mount#readme'
 };
 export function destination(id, query) {

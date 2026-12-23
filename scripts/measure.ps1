@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 $app = Start-Process "src-tauri/target/release/mount.exe" -PassThru
-try {
+function Measure-MountMemory([string]$label) {
   Start-Sleep -Seconds 12
   if ($app.HasExited) { throw "Mount closed during startup." }
   $all = Get-CimInstance Win32_Process
@@ -14,7 +14,19 @@ try {
   $counters = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -in $ids }
   if ($counters.Count -gt 0) {
     $mem = ($counters | Measure-Object -Property WorkingSetPrivate -Sum).Sum / 1MB
-    Write-Output ("Idle process tree private working set {0:N1} MiB" -f $mem)
+    Write-Output ("$label process tree private working set {0:N1} MiB" -f $mem)
+  }
+}
+try {
+  Measure-MountMemory "Idle"
+  $app.Refresh()
+  if ($app.MainWindowHandle -ne [IntPtr]::Zero) {
+    Add-Type -Name MountWindow -Namespace Testing -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool ShowWindowAsync(System.IntPtr handle, int show);
+'@
+    [void][Testing.MountWindow]::ShowWindowAsync($app.MainWindowHandle, 6)
+    Measure-MountMemory "Minimized"
   }
 } finally {
   if (!$app.HasExited) { Stop-Process -Id $app.Id }
